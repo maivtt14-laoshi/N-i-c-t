@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <title>HSK6 Synonym Pro - Kết nối Firebase</title>
+    <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.5.1/dist/confetti.browser.min.js"></script>
+    
+    <script type="importmap">
+      {
+        "imports": {
+          "firebase/app": "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js",
+          "firebase/firestore": "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js"
+        }
+      }
+    </script>
+
+    <style>
+        :root { --p: #34495e; --s: #27ae60; --d: #c0392b; --b: #2980b9; --w: #f39c12; --save: #8e44ad; }
+        body { font-family: 'Segoe UI', sans-serif; background: #dfe6e9; display: flex; justify-content: center; padding: 20px; }
+        .container { background: white; width: 100%; max-width: 950px; padding: 25px; border-radius: 15px; box-shadow: 0 10px 25px rgba(0,0,0,0.1); text-align: center; position: relative; }
+        textarea { width: 100%; height: 180px; margin: 10px 0; padding: 10px; border: 2px solid #ddd; border-radius: 8px; font-size: 1rem; box-sizing: border-box; }
+        .config-row { display: flex; justify-content: center; flex-wrap: wrap; gap: 15px; margin-bottom: 15px; font-weight: bold; }
+        input[type="number"], input[type="text"] { padding: 8px; border-radius: 5px; border: 1px solid #ccc; }
+        #game-board, #summary-screen { display: none; }
+        .stats { display: flex; justify-content: space-between; font-weight: bold; margin-bottom: 15px; background: #eee; padding: 10px; border-radius: 8px; }
+        .matching-grid { display: grid; grid-template-columns: 1fr 5fr; gap: 30px; margin-bottom: 20px; }
+        .column { display: flex; flex-direction: column; gap: 10px; }
+        .item { padding: 12px 15px; background: white; border: 2px solid var(--p); border-radius: 8px; cursor: pointer; transition: 0.2s; min-height: 45px; display: flex; align-items: center; justify-content: center; font-size: 1.1rem; font-weight: 500; user-select: none; }
+        .item:hover { background: #f8f9fa; transform: scale(1.02); border-color: var(--b); }
+        .item.selected { background: var(--b); color: white; border-color: var(--b); }
+        .item.matched { visibility: hidden; opacity: 0; pointer-events: none; }
+        button { padding: 12px 25px; border: none; border-radius: 8px; cursor: pointer; font-weight: bold; color: white; transition: 0.3s; }
+        .btn-start { background: var(--s); font-size: 1.2rem; flex: 1; }
+        .btn-save { background: var(--save); font-size: 1.2rem; flex: 1; }
+        .btn-pause { background: var(--w); }
+        .btn-stop { background: var(--d); }
+        #crack-overlay { position: fixed; inset: 0; pointer-events: none; z-index: 9999; background: rgba(192, 57, 43, 0.2); display: none; }
+        @keyframes shake { 0%, 100% {transform: translate(0,0)} 25% {transform: translate(-10px, 5px)} 75% {transform: translate(10px, -5px)} }
+        .shake { animation: shake 0.1s ease-in-out 4; }
+        .paused-msg { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); font-size: 2rem; color: var(--p); background: white; padding: 20px; border-radius: 10px; border: 4px solid var(--p); z-index: 100; display: none; }
+        .wrong-item { margin-bottom: 5px; padding: 8px; border-bottom: 1px solid #ffcdd2; display: flex; align-items: center; }
+        .wrong-count { background: #c0392b; color: white; border-radius: 20px; padding: 2px 10px; font-size: 0.8rem; font-weight: bold; margin-left: 10px; }
+        .wrong-word { font-weight: bold; color: #c0392b; min-width: 100px; }
+    </style>
+</head>
+<body>
+
+<div class="container" id="main-container">
+    <div id="setup-screen">
+        <h2>LUYỆN THI HSK 6 - HỆ THỐNG LƯU ĐIỂM</h2>
+        
+        <div style="margin-bottom: 20px; background: #fff3cd; padding: 15px; border-radius: 8px;">
+            <label><b>Họ và tên học sinh:</b></label><br>
+            <input type="text" id="player-name" placeholder="Nhập tên để nộp bài..." style="width: 80%; font-size: 1.2rem; margin-top:10px;">
+        </div>
+
+        <textarea id="raw-input" placeholder="Từ: Định nghĩa (Ví dụ: 温暖: Ấm áp)"></textarea>
+        
+        <div class="config-row">
+            <div>❤️ Mạng: <input type="number" id="cfg-lives" value="5"></div>
+            <div>⏱️ Giây/từ: <input type="number" id="cfg-time-per-item" value="20"></div>
+            <div>📦 Cụm/bảng: <input type="number" id="cfg-clusters-per-round" value="3"></div>
+        </div>
+
+        <div style="display: flex; gap: 10px;">
+            <button class="btn-save" onclick="saveDataOnly()">💾 LƯU DỮ LIỆU</button>
+            <button class="btn-start" onclick="startGame()">🚀 BẮT ĐẦU CHƠI</button>
+        </div>
+    </div>
+
+    <div id="game-board">
+        <div class="stats">
+            <span>Học sinh: <span id="txt-user">...</span></span>
+            <span>❤️: <span id="txt-lives">0</span></span>
+            <span>⏱️: <span id="txt-timer">00:00</span></span>
+        </div>
+        <div id="paused-banner" class="paused-msg">TẠM DỪNG</div>
+        <div class="matching-grid">
+            <div class="column" id="words-col"></div>
+            <div class="column" id="defs-col"></div>
+        </div>
+        <div style="display: flex; gap: 10px; justify-content: center;">
+            <button id="btn-pause" class="btn-pause" onclick="togglePause()">TẠM DỪNG</button>
+            <button class="btn-stop" onclick="location.reload()">THOÁT</button>
+        </div>
+    </div>
+
+    <div id="summary-screen">
+        <h2 id="sum-title">KẾT THÚC</h2>
+        <div id="db-status" style="font-weight: bold; margin-bottom: 10px; color: var(--b);">Đang xử lý dữ liệu...</div>
+        <div id="sum-stats" style="background: #e8f5e9; padding: 10px; border-radius: 8px; margin-bottom: 15px; font-weight: bold;">
+            Số câu đúng: <span id="correct-words">0</span> / <span id="total-words">0</span>
+        </div>
+        <div id="sum-wrong-list" style="text-align:left; background: #fff5f5; padding: 20px; border-radius: 10px; max-height: 250px; overflow-y: auto;"></div>
+        <button class="btn-start" style="margin-top: 15px; width: 100%;" onclick="location.reload()">CHƠI LẠI</button>
+    </div>
+</div>
+<div id="crack-overlay"></div>
+
+<script type="module">
+    import { initializeApp } from "firebase/app";
+    import { getFirestore, collection, addDoc, serverTimestamp } from "firebase/firestore";
+
+    // Cấu hình Firebase từ file New Text Document của bạn
+    const firebaseConfig = {
+        apiKey: "AIzaSyDcUivLsVIFQz8MvSWEq5up32tAcQTsoEs",
+        authDomain: "game-7e255.firebaseapp.com",
+        projectId: "game-7e255",
+        storageBucket: "game-7e255.firebasestorage.app",
+        messagingSenderId: "325418786915",
+        appId: "1:325418786915:web:852719b71e90e56490d856"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const db = getFirestore(app);
+
+    let allClusters = [], currentRoundItems = [], lives = 0, currentTime = 0, timerId = null;
+    let selectedWord = null, selectedDef = null, isPaused = false, matchedInRound = 0, totalClustersInitial = 0;
+    let wrongCountMap = new Map(), correctCountMap = new Map(), allWords = new Set();
+
+    const audioCorrect = new Audio('https://assets.mixkit.co/active_storage/sfx/2013/2013-preview.mp3');
+    const audioWrong = new Audio('https://assets.mixkit.co/active_storage/sfx/2018/2018-preview.mp3');
+
+    window.onload = () => {
+        const saved = localStorage.getItem('hsk_multi_cluster');
+        if(saved) document.getElementById('raw-input').value = saved;
+    };
+
+    window.saveDataOnly = function() {
+        let inputRaw = document.getElementById('raw-input').value.replace(/：/g, ':').trim();
+        if(!inputRaw) return alert("Vui lòng nhập dữ liệu!");
+        localStorage.setItem('hsk_multi_cluster', inputRaw);
+        alert("✅ Đã lưu dữ liệu thành công!");
+    };
+
+    window.startGame = function() {
+        const name = document.getElementById('player-name').value.trim();
+        if(!name) return alert("Em cần nhập tên để thầy/cô lưu kết quả!");
+
+        let inputRaw = document.getElementById('raw-input').value.replace(/：/g, ':').trim();
+        if(!inputRaw) return alert("Chưa có dữ liệu từ vựng!");
+
+        allClusters = parseClusters(inputRaw);
+        if(allClusters.length === 0) return alert("Định dạng dữ liệu sai!");
+
+        document.getElementById('txt-user').innerText = name;
+        totalClustersInitial = allClusters.length;
+        lives = parseInt(document.getElementById('cfg-lives').value);
+        
+        document.getElementById('setup-screen').style.display = 'none';
+        document.getElementById('game-board').style.display = 'block';
+        setupRound();
+    };
+
+    function parseClusters(input) {
+        const clusters = [];
+        input.split(/\n\s*\n/).forEach(block => {
+            const lines = block.trim().split('\n').filter(l => l.includes(':'));
+            const items = lines.map(l => {
+                const p = l.split(':');
+                const w = p[0].trim();
+                allWords.add(w);
+                return { word: w, def: p.slice(1).join(':').trim() };
+            });
+            if(items.length > 0) clusters.push(items);
+        });
+        return clusters;
+    }
+
+    function setupRound() {
+        if(allClusters.length === 0) return endGame("CHIẾN THẮNG!");
+        const num = parseInt(document.getElementById('cfg-clusters-per-round').value);
+        currentRoundItems = allClusters.splice(0, Math.min(num, allClusters.length)).flat();
+        matchedInRound = 0;
+        currentTime = currentRoundItems.length * parseInt(document.getElementById('cfg-time-per-item').value);
+        renderGrid();
+        startTimer();
+    }
+
+    function renderGrid() {
+        const wCol = document.getElementById('words-col'), dCol = document.getElementById('defs-col');
+        wCol.innerHTML = ''; dCol.innerHTML = '';
+        [...currentRoundItems].sort(() => Math.random() - 0.5).forEach(item => wCol.appendChild(createBox(item.word, 'word', item.word)));
+        [...currentRoundItems].sort(() => Math.random() - 0.5).forEach(item => dCol.appendChild(createBox(item.def, 'def', item.word)));
+        updateUI();
+    }
+
+    function createBox(text, type, key) {
+        const div = document.createElement('div');
+        div.className = 'item'; div.innerText = text;
+        div.onclick = () => {
+            if(isPaused || div.classList.contains('matched')) return;
+            if(type === 'word') {
+                document.querySelectorAll('#words-col .item').forEach(i => i.classList.remove('selected'));
+                selectedWord = { el: div, key };
+            } else {
+                document.querySelectorAll('#defs-col .item').forEach(i => i.classList.remove('selected'));
+                selectedDef = { el: div, key };
+            }
+            div.classList.add('selected');
+
+            if(selectedWord && selectedDef) {
+                if(selectedWord.key === selectedDef.key) {
+                    audioCorrect.play();
+                    selectedWord.el.classList.add('matched'); selectedDef.el.classList.add('matched');
+                    correctCountMap.set(selectedWord.key, (correctCountMap.get(selectedWord.key) || 0) + 1);
+                    matchedInRound++;
+                    confetti({ particleCount: 20 });
+                    if(matchedInRound === currentRoundItems.length) { clearInterval(timerId); setTimeout(setupRound, 600); }
+                } else {
+                    audioWrong.play();
+                    wrongCountMap.set(selectedWord.key, (wrongCountMap.get(selectedWord.key) || 0) + 1);
+                    handleError();
+                }
+                selectedWord = null; selectedDef = null;
+                document.querySelectorAll('.item').forEach(i => i.classList.remove('selected'));
+            }
+        };
+        return div;
+    }
+
+    function handleError() {
+        lives--; updateUI();
+        document.getElementById('main-container').classList.add('shake');
+        document.getElementById('crack-overlay').style.display = 'block';
+        setTimeout(() => {
+            document.getElementById('main-container').classList.remove('shake');
+            document.getElementById('crack-overlay').style.display = 'none';
+        }, 400);
+        if(lives <= 0) endGame("HẾT MẠNG!");
+    }
+
+    function startTimer() {
+        clearInterval(timerId);
+        timerId = setInterval(() => {
+            if(!isPaused) {
+                currentTime--; updateUI();
+                if(currentTime <= 0) { clearInterval(timerId); handleError(); if(lives > 0) setupRound(); }
+            }
+        }, 1000);
+    }
+
+    function updateUI() {
+        document.getElementById('txt-lives').innerText = lives;
+        document.getElementById('txt-timer').innerText = `${Math.floor(currentTime/60)}:${(currentTime%60).toString().padStart(2,'0')}`;
+    }
+
+    window.togglePause = function() {
+        isPaused = !isPaused;
+        document.getElementById('paused-banner').style.display = isPaused ? 'block' : 'none';
+        document.getElementById('btn-pause').innerText = isPaused ? 'TIẾP TỤC' : 'TẠM DỪNG';
+    };
+
+    async function endGame(title) {
+        clearInterval(timerId);
+        document.getElementById('game-board').style.display = 'none';
+        document.getElementById('summary-screen').style.display = 'block';
+        document.getElementById('sum-title').innerText = title;
+        
+        let correctTotal = 0;
+        allWords.forEach(w => { if(correctCountMap.has(w)) correctTotal++; });
+        document.getElementById('correct-words').innerText = correctTotal;
+        document.getElementById('total-words').innerText = allWords.size;
+
+        const list = document.getElementById('sum-wrong-list');
+        list.innerHTML = "";
+        wrongCountMap.forEach((count, word) => {
+            list.innerHTML += `<div class="wrong-item"><span class="wrong-word">${word}</span><span class="wrong-count">Sai ${count} lần</span></div>`;
+        });
+
+        // Gửi kết quả Firebase
+        try {
+            await addDoc(collection(db, "ket_qua_hsk6"), {
+                hoc_sinh: document.getElementById('player-name').value,
+                diem_so: correctTotal,
+                tong_cau: allWords.size,
+                thoi_gian: serverTimestamp()
+            });
+            document.getElementById('db-status').innerText = "✅ Đã lưu kết quả lên hệ thống!";
+        } catch (e) {
+            document.getElementById('db-status').innerText = "❌ Lỗi lưu dữ liệu!";
+            console.error(e);
+        }
+    }
+</script>
+</body>
+</html>
